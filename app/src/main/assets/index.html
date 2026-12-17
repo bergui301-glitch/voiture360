@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+html,body{margin:0;height:100%;background:#0b0e13;overflow:hidden;font-family:sans-serif;touch-action:none}
+canvas{display:block}
+#ui{position:fixed;right:10px;top:10px;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#ui.hide button:not(#tg){display:none}
+button{background:rgba(255,255,255,.1);color:#dfe6ee;border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:10px 12px;font-size:14px}
+button.on{background:#2f7df6;border-color:#7fb0ff;color:#fff}
+#tg{grid-column:1/3}
+</style></head><body>
+<div id="ui"><button id="tg">Commandes</button></div>
+<script src="three.min.js"></script>
+<script>
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const scene=new THREE.Scene();
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setClearColor(0x0b0e13);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.appendChild(renderer.domElement);
+const cam=new THREE.PerspectiveCamera(35,1,0.1,100);
+function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();}
+addEventListener('resize',resize);resize();
+scene.add(new THREE.HemisphereLight(0xffffff,0x222233,0.9));
+const sun=new THREE.DirectionalLight(0xffffff,0.8);sun.position.set(4,8,5);scene.add(sun);
+const fill=new THREE.DirectionalLight(0x88aaff,0.35);fill.position.set(-5,3,-4);scene.add(fill);
+
+function M(c,o){return new THREE.MeshPhongMaterial(Object.assign({color:c},o||{}));}
+const paint=M(0xf3f3ef,{shininess:90,specular:0x666666});
+const black=M(0x0c0c0e,{shininess:60});
+const glass=M(0x0d1218,{shininess:120,specular:0x8899aa,side:THREE.DoubleSide});
+const chrome=M(0xd0d4d8,{shininess:150,specular:0xffffff});
+const silver=M(0xb9bcc1,{shininess:100,specular:0x888888});
+const spokeM=M(0x7d8085,{shininess:60});
+const redM=M(0xd0121b);
+const tireM=M(0x111111,{shininess:10});
+
+const car=new THREE.Group();scene.add(car);
+function box(w,h,d,mat,x,y,z,parent){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x||0,y||0,z||0);(parent||car).add(m);return m;}
+
+// Carrosserie (profil coupé 4 portes, avant = +x, droite = +z)
+const pr=[[-2.30,.46],[-2.32,.78],[-2.10,.92],[-1.55,.96],[-1.0,1.20],[-0.5,1.31],[0.1,1.34],[0.55,1.30],[1.0,.94],[2.2,.80],[2.32,.68],[2.32,.46]];
+const bg=new THREE.ExtrudeGeometry(new THREE.Shape(pr.map(p=>new THREE.Vector2(p[0],p[1]))),
+  {depth:1.65,bevelEnabled:true,bevelThickness:.08,bevelSize:.08,bevelSegments:4});
+bg.translate(0,0,-0.825);
+car.add(new THREE.Mesh(bg,paint));
+box(4.5,.16,1.5,black,0,.34,0);
+// pare-brise, lunette, toit noir, becquet
+let m=box(.58,.02,1.3,glass,.775,1.215,0);m.rotation.z=-0.675;
+m=box(.66,.02,1.3,glass,-1.25,1.18,0);m.rotation.z=0.395;
+box(.55,.02,1.1,black,.1,1.415,0);
+// baguette chrome pare-chocs arrière + calandre
+box(.03,.03,1.5,chrome,-2.42,.56,0);
+box(.03,.1,.8,chrome,2.42,.66,0);
+box(.03,.08,.7,black,2.42,.52,0);
+
+// Portes
+function makeDoor(hx,len,s,gp,mirror){
+  const g=new THREE.Group();g.position.set(hx,0,s*0.915);car.add(g);
+  box(len,.66,.05,paint,-len/2,.73,0,g);
+  box(len*.9,.018,.012,chrome,-len/2,.52,s*.03,g);
+  box(.12,.025,.03,chrome,-len*.8,1.0,s*.03,g);
+  const gm=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(gp.map(p=>new THREE.Vector2(p[0]-hx,p[1])))),glass);
+  gm.position.z=s*.02;g.add(gm);
+  if(mirror)box(.2,.12,.14,black,-.08,1.06,s*.12,g);
+  return g;
+}
+const FG=[[.88,1.065],[.55,1.27],[0,1.30],[0,1.065]];
+const RG=[[0,1.065],[0,1.30],[-.55,1.26],[-.95,1.19],[-.95,1.065]];
+const dFL=makeDoor(.9,.9,-1,FG,true),dFR=makeDoor(.9,.9,1,FG,true);
+const dRL=makeDoor(0,.95,-1,RG,false),dRR=makeDoor(0,.95,1,RG,false);
+
+// Coffre (avec becquet noir) et capot
+const trunk=new THREE.Group();trunk.position.set(-1.55,1.04,0);car.add(trunk);
+box(.75,.03,1.5,paint,-.37,.015,0,trunk);
+box(.08,.045,1.4,black,-.72,.05,0,trunk);
+const hood=new THREE.Group();hood.position.set(1.0,1.0,0);car.add(hood);
+box(1.3,.03,1.5,paint,.65,.015,0,hood);
+
+// Roues : jantes argent, étriers rouges
+function wheel(x,s){
+  const g=new THREE.Group();g.position.set(x,.33,s*.84);car.add(g);
+  const t=new THREE.Mesh(new THREE.CylinderGeometry(.33,.33,.22,32),tireM);t.rotation.x=Math.PI/2;g.add(t);
+  const r=new THREE.Mesh(new THREE.CylinderGeometry(.235,.235,.225,32),silver);r.rotation.x=Math.PI/2;g.add(r);
+  for(let i=0;i<10;i++){const a=i*Math.PI/5;
+    const sp=box(.19,.035,.01,spokeM,Math.cos(a)*.12,Math.sin(a)*.12,s*.115,g);sp.rotation.z=a;}
+  box(.12,.1,.04,redM,-.15,.05,s*.085,g);
+  return g;
+}
+wheel(1.4,1);wheel(1.4,-1);wheel(-1.3,1);wheel(-1.3,-1);
+
+// Feux
+const C=THREE.Color;
+const hlOff=new C(0x8f99a3),hlOn=new C(0xfff6cf);
+const tlOff=new C(0x4a0d10),tlPark=new C(0xb01820),tlBrake=new C(0xff2b2b);
+const inOff=new C(0x5a4210),inOn=new C(0xffa600);
+const hl=[],tl=[],inL={l:[],r:[]},beamsLow=[],beamsHigh=[];
+function beam(len,rad,z,arr){
+  const b=new THREE.Mesh(new THREE.CylinderGeometry(rad,.06,len,24,1,true),
+    new THREE.MeshBasicMaterial({color:0xfff6cf,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide}));
+  b.rotation.z=-Math.PI/2;b.position.set(2.4+len/2,.78,z);car.add(b);arr.push(b);
+}
+[-1,1].forEach(s=>{
+  hl.push(box(.06,.09,.42,new THREE.MeshBasicMaterial({color:0x8f99a3}),2.37,.8,s*.62));
+  tl.push(box(.05,.1,.42,new THREE.MeshBasicMaterial({color:0x4a0d10}),-2.4,.88,s*.62));
+  (s<0?inL.l:inL.r).push(box(.04,.05,.12,new THREE.MeshBasicMaterial({color:0x5a4210}),2.38,.68,s*.8));
+  (s<0?inL.l:inL.r).push(box(.04,.05,.12,new THREE.MeshBasicMaterial({color:0x5a4210}),-2.41,.72,s*.8));
+  beam(1.8,.45,s*.62,beamsLow);beam(3.4,.8,s*.62,beamsHigh);
+});
+
+// Ombre au sol
+(function(){
+  const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');
+  const gr=x.createRadialGradient(64,64,5,64,64,64);gr.addColorStop(0,'rgba(0,0,0,.75)');gr.addColorStop(1,'rgba(0,0,0,0)');
+  x.fillStyle=gr;x.fillRect(0,0,128,128);
+  const p=new THREE.Mesh(new THREE.PlaneGeometry(7,3.6),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false}));
+  p.rotation.x=-Math.PI/2;p.position.y=.01;scene.add(p);
+  const f=new THREE.Mesh(new THREE.CircleGeometry(5,64),new THREE.MeshBasicMaterial({color:0x141a22}));
+  f.rotation.x=-Math.PI/2;f.position.y=-.01;scene.add(f);
+})();
+
+// État
+const st={door_fl:0,door_fr:0,door_rl:0,door_rr:0,trunk:0,hood:0,parking:0,low:0,high:0,brake:0,left:0,right:0,hazard:0};
+const cur={};for(const k in st)cur[k]=0;
+const items=[['door_fl','Porte AVG'],['door_fr','Porte AVD'],['door_rl','Porte ARG'],['door_rr','Porte ARD'],['trunk','Coffre'],['hood','Capot'],['parking','Veilleuses'],['low','Croisement'],['high','Route'],['brake','Frein'],['left','Clign. G'],['right','Clign. D'],['hazard','Warning']];
+const btn={};
+items.forEach(([k,l])=>{const b=document.createElement('button');b.textContent=l;b.onclick=()=>{st[k]=st[k]?0:1;sync();};$('ui').appendChild(b);btn[k]=b;});
+function $(id){return document.getElementById(id);}
+function sync(){for(const k in btn)btn[k].classList.toggle('on',!!st[k]);}
+$('tg').onclick=()=>$('ui').classList.toggle('hide');
+window.setState=o=>{for(const k in o)if(k in st)st[k]=o[k]?1:0;sync();};
+
+// Caméra tactile : glisser = tourner, pincer = zoom
+let th=.75,ph=.22,rad=8.2,vth=0,idle=0;const ptr=new Map();let pd=1;
+const cv=renderer.domElement;
+function dist(){const a=[...ptr.values()];return Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1])||1;}
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);idle=0;vth=0;if(ptr.size==2)pd=dist();});
+cv.addEventListener('pointermove',e=>{
+  if(!ptr.has(e.pointerId))return;const p=ptr.get(e.pointerId);
+  const dx=e.clientX-p[0],dy=e.clientY-p[1];ptr.set(e.pointerId,[e.clientX,e.clientY]);idle=0;
+  if(ptr.size==1){th-=dx*.008;vth=-dx*.008;ph=clamp(ph+dy*.006,.03,1.2);}
+  else if(ptr.size==2){const d=dist();rad=clamp(rad*pd/d,4,14);pd=d;}
+});
+const up=e=>ptr.delete(e.pointerId);
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{rad=clamp(rad+e.deltaY*.005,4,14);},{passive:true});
+
+const tmp=new C();
+function tick(t){
+  requestAnimationFrame(tick);
+  for(const k in st)cur[k]+=(st[k]-cur[k])*.12;
+  dFR.rotation.y=cur.door_fr*1.0;dRR.rotation.y=cur.door_rr*.85;
+  dFL.rotation.y=-cur.door_fl*1.0;dRL.rotation.y=-cur.door_rl*.85;
+  trunk.rotation.z=.055-cur.trunk*1.0;
+  hood.rotation.z=-.11+cur.hood*.9;
+  const low=Math.max(cur.low,cur.high);
+  hl.forEach(h=>h.material.color.copy(hlOff).lerp(hlOn,Math.max(low,cur.parking*.4)));
+  beamsLow.forEach(b=>b.material.opacity=low*.10);
+  beamsHigh.forEach(b=>b.material.opacity=cur.high*.10);
+  tmp.copy(tlOff).lerp(tlPark,Math.max(low,cur.parking)).lerp(tlBrake,cur.brake);
+  tl.forEach(x=>x.material.color.copy(tmp));
+  const blink=Math.floor(t/400)%2;
+  const l=(st.left||st.hazard)&&blink,r=(st.right||st.hazard)&&blink;
+  inL.l.forEach(x=>x.material.color.copy(l?inOn:inOff));
+  inL.r.forEach(x=>x.material.color.copy(r?inOn:inOff));
+  if(ptr.size==0){
+    if(Math.abs(vth)>.0005){th+=vth;vth*=.95;}
+    else{idle+=1/60;if(idle>4)th+=.004;}
+  }
+  cam.position.set(rad*Math.cos(ph)*Math.cos(th),.65+rad*Math.sin(ph),rad*Math.cos(ph)*Math.sin(th));
+  cam.lookAt(0,.65,0);
+  renderer.render(scene,cam);
+}
+requestAnimationFrame(tick);
+</script></body></html>
