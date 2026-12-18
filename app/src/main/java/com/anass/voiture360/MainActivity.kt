@@ -1,23 +1,30 @@
 package com.anass.voiture360
 
-import android.annotation.SuppressLint
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
-import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import android.view.KeyEvent
@@ -30,8 +37,10 @@ import java.io.ByteArrayOutputStream
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastTrack = ""
 
-    // État de la voiture : adb shell am broadcast -a com.passatcc.CAN --ez door_fl true
+    // ---------- CAN : adb shell am broadcast -a com.passatcc.CAN --ez door_fl true --ei speed 87 ----------
     private val receiver = object : BroadcastReceiver() {
         @Suppress("DEPRECATION")
         override fun onReceive(c: Context, i: Intent) {
@@ -51,7 +60,7 @@ class MainActivity : Activity() {
         }
     }
 
-    // Position GPS -> carte Waze et vitesse
+    // ---------- GPS : vitesse de secours ----------
     private val locListener = object : LocationListener {
         override fun onLocationChanged(l: Location) {
             val kmh = if (l.hasSpeed()) l.speed * 3.6 else -1.0
@@ -78,7 +87,57 @@ class MainActivity : Activity() {
         startLocation()
     }
 
-    // Fonctions appelées depuis la page : Android.launch("com.waze") etc.
+    // ---------- Musique en cours (lecture + commandes) ----------
+    private fun hasMediaAccess(): Boolean {
+        val s = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
+        return s.contains(packageName)
+    }
+
+    private fun controller(): MediaController? {
+        if (!hasMediaAccess()) return null
+        return try {
+            val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+            val list = msm.getActiveSessions(ComponentName(this, MediaListener::class.java))
+            list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: list.firstOrNull()
+        } catch (e: Exception) { null }
+    }
+
+    private fun bmp64(b: Bitmap): String {
+        val s = Bitmap.createScaledBitmap(b, 120, 120, true)
+        val o = ByteArrayOutputStream()
+        s.compress(Bitmap.CompressFormat.JPEG, 80, o)
+        return Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private val mediaPoll = object : Runnable {
+        override fun run() {
+            val o = JSONObject()
+            val access = hasMediaAccess()
+            o.put("a", access)
+            val c = controller()
+            if (c != null) {
+                val md = c.metadata
+                val ps = c.playbackState
+                val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
+                val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+                val playing = ps?.state == PlaybackState.STATE_PLAYING
+                var pos = ps?.position ?: 0L
+                if (ps != null && playing) pos += ((SystemClock.elapsedRealtime() - ps.lastPositionUpdateTime) * ps.playbackSpeed).toLong()
+                o.put("t", title); o.put("r", artist); o.put("p", playing)
+                o.put("pos", pos); o.put("dur", md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+                val key = "$title|$artist"
+                if (key != lastTrack) {
+                    lastTrack = key
+                    val bmp = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                    o.put("i", if (bmp != null) bmp64(bmp) else "")
+                }
+            }
+            web.evaluateJavascript("window.setMedia($o)", null)
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    // ---------- Fonctions appelées depuis la page : Android.launch("com.waze") etc. ----------
     inner class Bridge {
         private fun start(i: Intent) {
             runOnUiThread {
@@ -92,18 +151,26 @@ class MainActivity : Activity() {
             start(i); return true
         }
 
-        @JavascriptInterface
-        fun url(u: String) { start(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }
+        @JavascriptInterface fun url(u: String) { start(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }
+        @JavascriptInterface fun dial() { start(Intent(Intent.ACTION_DIAL)) }
+        @JavascriptInterface fun settings() { start(Intent(Settings.ACTION_SETTINGS)) }
+        @JavascriptInterface fun sound() { start(Intent(Settings.ACTION_SOUND_SETTINGS)) }
+        @JavascriptInterface fun music() { start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)) }
+        @JavascriptInterface fun mediaAccess() { start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
 
         @JavascriptInterface
-        fun dial() { start(Intent(Intent.ACTION_DIAL)) }
-
-        @JavascriptInterface
-        fun settings() { start(Intent(Settings.ACTION_SETTINGS)) }
-
-        @JavascriptInterface
-        fun music() {
-            start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC))
+        fun mediaCmd(cmd: String) {
+            val c = controller()
+            if (c != null) {
+                val t = c.transportControls
+                when (cmd) {
+                    "prev" -> t.skipToPrevious()
+                    "next" -> t.skipToNext()
+                    else -> if (c.playbackState?.state == PlaybackState.STATE_PLAYING) t.pause() else t.play()
+                }
+                return
+            }
+            key(when (cmd) { "prev" -> 88; "next" -> 87; else -> 85 })
         }
 
         @JavascriptInterface
@@ -157,7 +224,7 @@ class MainActivity : Activity() {
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = true
-        web.setBackgroundColor(0xFF08080A.toInt())
+        web.setBackgroundColor(0xFF0A0E2A.toInt())
         web.addJavascriptInterface(Bridge(), "Android")
         web.loadUrl("file:///android_asset/index.html")
         setContentView(web)
@@ -170,6 +237,17 @@ class MainActivity : Activity() {
         else registerReceiver(receiver, f)
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) startLocation()
         else requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.removeCallbacks(mediaPoll)
+        handler.post(mediaPoll)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(mediaPoll)
+        super.onPause()
     }
 
     override fun onDestroy() {
