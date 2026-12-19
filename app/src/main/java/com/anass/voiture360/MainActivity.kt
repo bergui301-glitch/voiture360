@@ -195,6 +195,35 @@ class MainActivity : Activity() {
             return r?.activityInfo?.packageName == packageName
         }
 
+        // Liste des launchers installés (pour remplacer ou retrouver celui d'origine)
+        @JavascriptInterface
+        fun homes(): String {
+            val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val cur = packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName ?: ""
+            val arr = JSONArray()
+            for (r in packageManager.queryIntentActivities(i, 0)) {
+                val o = JSONObject()
+                o.put("p", r.activityInfo.packageName)
+                o.put("l", r.loadLabel(packageManager).toString())
+                o.put("me", r.activityInfo.packageName == packageName)
+                o.put("cur", r.activityInfo.packageName == cur)
+                arr.put(o)
+            }
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun openHome(pkg: String) { start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(pkg)) }
+
+        @JavascriptInterface
+        fun appSettings(pkg: String) { start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
+
+        @JavascriptInterface
+        fun device(): String {
+            val v = try { packageManager.getPackageInfo("com.syu.ms", 0).versionName } catch (e: Exception) { null }
+            return JSONObject().put("m", Build.MANUFACTURER).put("d", Build.MODEL).put("a", Build.VERSION.RELEASE).put("syu", v ?: "").toString()
+        }
+
         // Ouvre le choix du launcher principal d'Android
         @JavascriptInterface
         fun chooseHome() {

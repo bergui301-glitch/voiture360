@@ -128,7 +128,7 @@ body.edit .wd{animation:wig .4s infinite alternate}
 
 <div id="vpage" class="pg">
   <div class="ph"><div><h2>Véhicule</h2><div class="sub"><i class="dot" id="vdot"></i><span id="vtxt">Tout est fermé</span></div></div>
-    <div class="tabs" id="tabs"><div data-t="open" class="on">Ouvrants</div><div data-t="radar">Radars</div><div data-t="ordi">Ordi</div><div data-t="ent">Entretien</div><div data-t="can">CAN</div></div>
+    <div class="tabs" id="tabs"><div data-t="open" class="on">Ouvrants</div><div data-t="radar">Radars</div><div data-t="ordi">Ordi</div><div data-t="ent">Entretien</div><div data-t="can">Système</div></div>
     <div class="x" id="vx">&#10005;</div></div>
   <div class="body on" id="b-open"></div>
   <div class="body" id="b-radar"></div>
@@ -619,8 +619,30 @@ function editMap(k){
   dialog(FLAB[m.f]+' ('+codeLabel(k)+')',num?[{label:'Diviser la valeur par',type:'number',val:m.d||1}]:[{label:'Inversé (1 = la valeur 0 veut dire « actif »)',type:'number',val:m.inv||0}],
     v=>{if(num)m.d=+v[0]||1;else m.inv=+v[0]?1:0;saveMap();},()=>{delete cmap[k];saveMap();});
 }
+function renderSys(){
+  let h='';
+  if(!A){return '<div class="sec">LAUNCHER</div><div class="hint">Cette partie (launcher principal, autoradio, boîtier CAN) est disponible dans l\'APK sur l\'autoradio.</div>';}
+  let hs=[],dv={};try{hs=JSON.parse(A.homes())}catch(e){}try{dv=JSON.parse(A.device())}catch(e){}
+  const me=hs.find(x=>x.me),cur=hs.find(x=>x.cur);
+  h+='<div class="sec">LAUNCHER PRINCIPAL</div>';
+  if(cur&&cur.me)h+=row('car','c-veh','Ce launcher est le launcher principal','Le bouton Home de l\'autoradio ouvre cet écran','OK','');
+  else h+=row('car','c-veh','Définir ce launcher comme principal',cur?'Actuellement : '+cur.l:'Android te demandera de choisir','Définir','bad',' id="sethome"');
+  hs.filter(x=>!x.me).forEach((x,i)=>{
+    h+=row('car','c-set','Ouvrir « '+x.l+' »','Retrouver le launcher d\'origine','Ouvrir','off',' data-oh="'+x.p+'"');
+    h+=row('gear','c-set','Réglages de « '+x.l+' »','Pour effacer ses valeurs par défaut (« Ouvrir par défaut »)','Réglages','off',' data-os="'+x.p+'"');
+  });
+  h+='<div class="sec">AUTORADIO</div>';
+  h+=row('wifi','c-open',(dv.m||'?')+' '+(dv.d||''),'Android '+(dv.a||'?'),'','');
+  h+=row('tool','c-ent','Service CAN FYT/SYU (Dudu, Joying…)',dv.syu?'Installé, version '+dv.syu:'Introuvable : autoradio non FYT/SYU',dv.syu?'OK':'Absent',dv.syu?'':'bad');
+  return h;
+}
+function bindSys(){
+  const s=$('sethome');if(s)s.onclick=()=>A.chooseHome();
+  [...$('b-can').querySelectorAll('[data-oh]')].forEach(e=>e.onclick=()=>A.openHome(e.dataset.oh));
+  [...$('b-can').querySelectorAll('[data-os]')].forEach(e=>e.onclick=()=>A.appSettings(e.dataset.os));
+}
 function renderCanTab(){
-  let h='<div class="row">'+sq('wifi','c-open')+'<div class="t"><b>Boîtier CAN HiWorld</b><span>'+canStatus+'</span></div></div>';
+  let h=renderSys()+'<div class="sec">BOÎTIER CAN</div><div class="row">'+sq('wifi','c-open')+'<div class="t"><b>Boîtier CAN</b><span>'+canStatus+'</span></div></div>';
   if(A&&A.diag)h+=row('tool','c-ent','Stabilité de l\'appli',A.diag(),'','');
   h+='<div class="hint">Ouvre une porte, allume les feux, passe la marche arrière… : une ligne apparaît ci-dessous. Touche-la pour dire ce qu\'elle représente.</div>';
   h+='<div class="sec">SIGNAUX QUI VIENNENT DE CHANGER</div>';
@@ -635,6 +657,7 @@ function renderCanTab(){
   ks.forEach(k=>{const m=cmap[k];h+=row('tool','c-ent',FLAB[m.f]||m.f,codeLabel(k)+(m.d&&m.d!==1?' · ÷'+m.d:'')+(m.inv?' · inversé':''),'Modifier','off',' data-e="'+k+'"');});
   $('b-can').innerHTML=h;
   $('shall').onclick=()=>{showAll=!showAll;renderVeh();};
+  if(A)bindSys();
   [...$('b-can').querySelectorAll('[data-s]')].forEach(e=>e.onclick=()=>assignDlg(e.dataset.s,(feedMap[e.dataset.s]||{}).v));
   [...$('b-can').querySelectorAll('[data-e]')].forEach(e=>e.onclick=()=>editMap(e.dataset.e));
 }

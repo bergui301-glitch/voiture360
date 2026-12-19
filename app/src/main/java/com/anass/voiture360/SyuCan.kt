@@ -50,13 +50,16 @@ class SyuCan(
     }
 
     fun connect() {
+        // Dudu, Joying et autres autoradios FYT/SYU : même service, on essaie plusieurs façons de s'y connecter
         try {
-            val i = Intent("com.syu.ms.toolkit").setPackage("com.syu.ms")
-            bound = ctx.bindService(i, conn, Context.BIND_AUTO_CREATE)
-            if (!bound) onStatus("Pas d'autoradio FYT/SYU détecté (service com.syu.ms introuvable)")
-        } catch (e: Exception) {
-            onStatus("Erreur de connexion CAN : ${e.message}")
+            bound = ctx.bindService(Intent("com.syu.ms.toolkit").setPackage("com.syu.ms"), conn, Context.BIND_AUTO_CREATE)
+        } catch (e: Exception) { bound = false }
+        if (!bound) {
+            try {
+                bound = ctx.bindService(Intent().setComponent(ComponentName("com.syu.ms", "app.ToolkitService")), conn, Context.BIND_AUTO_CREATE)
+            } catch (e: Exception) { bound = false }
         }
+        if (!bound) onStatus("Pas d'autoradio FYT/SYU détecté (service com.syu.ms introuvable)")
         main.postDelayed(feedTick, 700)
     }
 
