@@ -54,7 +54,7 @@ canvas{display:block;position:fixed;top:0;left:0}
 .pg.show{display:flex}
 #vpage{left:auto;width:55vw}
 .ph{display:flex;align-items:center;margin-bottom:1.8vh}.ph h2{margin:0;font-size:3.6vh}.ph .sub{font-size:1.8vh;opacity:.8;display:flex;align-items:center;gap:.5vw}
-.tabs{margin-left:auto;display:flex;background:rgba(255,255,255,.1);border-radius:3vh;padding:.4vh}.tabs div{padding:1vh 1.1vw;font-size:1.9vh;border-radius:3vh;font-weight:600}.tabs .on{background:var(--a)}
+.tabs{margin-left:auto;display:flex;background:rgba(255,255,255,.1);border-radius:3vh;padding:.4vh}.tabs div{padding:1vh .9vw;font-size:1.9vh;border-radius:3vh;font-weight:600}.tabs .on{background:var(--a)}
 .x{width:5.6vh;height:5.6vh;border-radius:50%;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;font-size:2.6vh;flex:none}
 .body{flex:1;overflow-y:auto;touch-action:pan-y;display:none}.body.on{display:block}
 .row{display:flex;align-items:center;padding:1.3vh 1vw;margin-bottom:1vh;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.1);border-radius:1.6vh;font-size:2.1vh}
@@ -72,6 +72,7 @@ canvas{display:block;position:fixed;top:0;left:0}
 .empty{grid-column:1/-1;align-self:center;text-align:center;opacity:.7;font-size:2.4vh}
 #dlg{position:fixed;top:0;left:0;right:0;bottom:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:40}#dlg.show{display:flex}
 #dbox{width:46vw;background:#12152e;border:1px solid rgba(255,255,255,.2);border-radius:2.4vh;padding:2.4vh 2vw}
+#df{max-height:50vh;overflow-y:auto;touch-action:pan-y}
 #dbox h3{margin:0 0 1.6vh;font-size:3vh}#dbox label{display:block;font-size:1.7vh;opacity:.75;margin:1.2vh 0 .5vh}
 #dbox input{width:100%;height:6vh;border-radius:1.2vh;border:1px solid rgba(255,255,255,.25);background:#0a0c1e;color:#fff;font-size:2.4vh;padding:0 1vw;-webkit-user-select:text;user-select:text}
 #dbtn{display:flex;justify-content:flex-end;margin-top:2vh}
@@ -120,12 +121,13 @@ canvas{display:block;position:fixed;top:0;left:0}
 
 <div id="vpage" class="pg">
   <div class="ph"><div><h2>Véhicule</h2><div class="sub"><i class="dot" id="vdot"></i><span id="vtxt">Tout est fermé</span></div></div>
-    <div class="tabs" id="tabs"><div data-t="open" class="on">Ouvrants</div><div data-t="radar">Radars</div><div data-t="ordi">Ordi</div><div data-t="ent">Entretien</div></div>
+    <div class="tabs" id="tabs"><div data-t="open" class="on">Ouvrants</div><div data-t="radar">Radars</div><div data-t="ordi">Ordi</div><div data-t="ent">Entretien</div><div data-t="can">CAN</div></div>
     <div class="x" id="vx">&#10005;</div></div>
   <div class="body on" id="b-open"></div>
   <div class="body" id="b-radar"></div>
   <div class="body" id="b-ordi"></div>
   <div class="body" id="b-ent"></div>
+  <div class="body" id="b-can"></div>
 </div>
 <div id="drawer" class="pg">
   <div class="ph"><h2 id="dtitle">Applications</h2><div class="x" id="dx" style="margin-left:auto">&#10005;</div></div>
@@ -446,7 +448,7 @@ function renderVeh(){
     $('b-ordi').innerHTML='<div class="sec">ORDINATEUR DE BORD</div><div class="grid2">'+cells.map(c=>'<div class="row"><small>'+c[0]+'</small><b'+(c[2]?' style="color:#ff6a58"':'')+'>'+c[1]+'</b></div>').join('')+'</div><div style="margin-top:1.6vh"><span class="btn2 g" id="sim">Simuler le CAN</span><span class="btn2 g" id="clr">Effacer</span></div>';
     $('sim').onclick=()=>setState({speed:87,rpm:2400,fuel:62,coolant:90,outside:7,volt:14.1,odo:84250,gear:'D',radar_f:0,radar_r:35});
     $('clr').onclick=()=>{for(const k of NUM)can[k]=null;can.gear=null;can.handbrake=can.belt=0;gps.speed=null;renderCan();};
-  }else{
+  }else if(vtab==='can'){renderCanTab();}else{
     const l=mList(),d=mData();
     let h='<div class="ph" style="margin:0 0 1vh"><div class="sub">'+(can.odo==null?'Kilométrage inconnu : envoie « odo » depuis le CAN bus':'Kilométrage : '+Math.round(can.odo).toLocaleString('fr-FR')+' km')+'</div><div class="btn2 g" id="fuel" style="margin-left:auto">'+(fuelType()==='diesel'?'Diesel':'Essence')+'</div></div>';
     l.forEach((it,i)=>{const s=mStatus(it,d[it[0]]);h+=row('tool','c-ent',it[1],s.txt,s.chip==='bad'?'À faire':s.chip==='ok'?'OK':'',s.chip==='bad'?'bad':'',' data-m="'+i+'"');});
@@ -461,11 +463,62 @@ function renderVeh(){
 function openVeh(t){
   $('drawer').classList.remove('show');vtab=t||vtab;
   [...$('tabs').children].forEach(e=>e.classList.toggle('on',e.dataset.t===vtab));
-  ['open','radar','ordi','ent'].forEach(k=>$('b-'+k).classList.toggle('on',k===vtab));
+  ['open','radar','ordi','ent','can'].forEach(k=>$('b-'+k).classList.toggle('on',k===vtab));
+  if(A&&A.canSniff)A.canSniff(vtab==='can');
   $('vpage').classList.add('show');hid(true);placeCar();renderVeh();
 }
-$('vx').onclick=()=>{$('vpage').classList.remove('show');hid(false);placeCar();};
+$('vx').onclick=()=>{if(A&&A.canSniff)A.canSniff(false);$('vpage').classList.remove('show');hid(false);placeCar();};
 [...$('tabs').children].forEach(e=>e.onclick=()=>openVeh(e.dataset.t));
+
+
+// ---- Boîtier CAN (FYT / Dudu) : détection et assignation des signaux ----
+const FUNCS=[['door_fl','Porte avant gauche','b'],['door_fr','Porte avant droite','b'],['door_rl','Porte arrière gauche','b'],['door_rr','Porte arrière droite','b'],['trunk','Coffre','b'],['hood','Capot','b'],
+ ['parking','Veilleuses','b'],['low','Croisement','b'],['high','Feux de route','b'],['brake','Frein','b'],['left','Clignotant gauche','b'],['right','Clignotant droit','b'],['hazard','Warning','b'],
+ ['handbrake','Frein à main','b'],['belt','Ceinture','b'],['speed','Vitesse (km/h)','n'],['rpm','Régime (tr/min)','n'],['fuel','Carburant (%)','n'],['coolant','Température eau (°C)','n'],
+ ['outside','Température ext. (°C)','n'],['volt','Batterie (V)','n'],['odo','Kilométrage (km)','n'],['radar_f','Radar avant (cm)','n'],['radar_r','Radar arrière (cm)','n']];
+const FLAB={};FUNCS.forEach(f=>FLAB[f[0]]=f[1]);
+let cmap={};try{cmap=JSON.parse(store.get('canmap','{}'))}catch(e){cmap={}}
+function saveMap(){const s=JSON.stringify(cmap);store.set('canmap',s);if(A&&A.canMap)A.canMap(s);}
+saveMap();
+let canStatus=A?'Connexion au boîtier CAN…':"Aperçu web : le boîtier CAN n'est lu que dans l'APK sur l'autoradio";
+const feedMap={};let showAll=false;
+window.setCanStatus=s=>{canStatus=s;if(vtab==='can'&&$('vpage').classList.contains('show'))renderVeh();};
+window.setCanFeed=a=>{a.forEach(e=>{feedMap[e.k]=e;});if(vtab==='can'&&$('vpage').classList.contains('show')&&!$('dlg').classList.contains('show'))renderVeh();};
+function codeLabel(k){const p=k.split(':');return (p[0]==='7'?'CAN':p[0]==='0'?'Principal':'Module '+p[0])+' · code '+p[1];}
+function assignDlg(k,val){
+  $('dh').textContent='Que représente ce signal ? ('+codeLabel(k)+', valeur '+val+')';
+  const f=$('df');f.innerHTML='<div class="grid2" id="fg"></div>';
+  FUNCS.forEach(([id,lab,t])=>{const b=document.createElement('div');b.className='btn2 g';b.style.textAlign='center';b.textContent=lab;
+    b.onclick=()=>{
+      if(t==='n')dialog(lab,[{label:'Diviser la valeur par (1 = inchangé, 10 si la valeur est en dixièmes)',type:'number',val:1}],v=>{cmap[k]={f:id,d:+v[0]||1,inv:0};saveMap();});
+      else{cmap[k]={f:id,d:1,inv:0};saveMap();$('dlg').classList.remove('show');renderVeh();}
+    };$('fg').appendChild(b);});
+  const b=$('dbtn');b.innerHTML='';const c=document.createElement('div');c.className='btn2 g';c.textContent='Annuler';c.onclick=()=>$('dlg').classList.remove('show');b.appendChild(c);
+  $('dlg').classList.add('show');
+}
+function editMap(k){
+  const m=cmap[k],num=(FUNCS.find(f=>f[0]===m.f)||[])[2]==='n';
+  dialog(FLAB[m.f]+' ('+codeLabel(k)+')',num?[{label:'Diviser la valeur par',type:'number',val:m.d||1}]:[{label:'Inversé (1 = la valeur 0 veut dire « actif »)',type:'number',val:m.inv||0}],
+    v=>{if(num)m.d=+v[0]||1;else m.inv=+v[0]?1:0;saveMap();},()=>{delete cmap[k];saveMap();});
+}
+function renderCanTab(){
+  let h='<div class="row">'+sq('wifi','c-open')+'<div class="t"><b>Boîtier CAN HiWorld</b><span>'+canStatus+'</span></div></div>';
+  h+='<div class="hint">Ouvre une porte, allume les feux, passe la marche arrière… : une ligne apparaît ci-dessous. Touche-la pour dire ce qu\'elle représente.</div>';
+  h+='<div class="sec">SIGNAUX QUI VIENNENT DE CHANGER</div>';
+  const now=Date.now();
+  const ev=Object.values(feedMap).filter(e=>now-e.t<120000&&(showAll||e.n<=6)).sort((a,b)=>b.t-a.t).slice(0,24);
+  if(!ev.length)h+='<div class="hint">Aucun changement détecté pour l\'instant.</div>';
+  ev.forEach(e=>{const m=cmap[e.k];h+=row('wifi','c-set',codeLabel(e.k),e.p+'  →  '+e.v,m?FLAB[m.f]:'Assigner',m?'':'off',' data-s="'+e.k+'"');});
+  h+='<div style="margin:1vh 0"><span class="btn2 g" id="shall">'+(showAll?'Masquer les signaux qui bougent tout le temps':'Afficher aussi ceux qui bougent tout le temps')+'</span></div>';
+  const ks=Object.keys(cmap);
+  h+='<div class="sec">ASSIGNATIONS ENREGISTRÉES</div>';
+  if(!ks.length)h+='<div class="hint">Aucune pour l\'instant.</div>';
+  ks.forEach(k=>{const m=cmap[k];h+=row('tool','c-ent',FLAB[m.f]||m.f,codeLabel(k)+(m.d&&m.d!==1?' · ÷'+m.d:'')+(m.inv?' · inversé':''),'Modifier','off',' data-e="'+k+'"');});
+  $('b-can').innerHTML=h;
+  $('shall').onclick=()=>{showAll=!showAll;renderVeh();};
+  [...$('b-can').querySelectorAll('[data-s]')].forEach(e=>e.onclick=()=>assignDlg(e.dataset.s,(feedMap[e.dataset.s]||{}).v));
+  [...$('b-can').querySelectorAll('[data-e]')].forEach(e=>e.onclick=()=>editMap(e.dataset.e));
+}
 
 // ---- Thème et qualité ----
 function setTheme(t){document.body.classList.toggle('blue',t==='blue');store.set('theme',t);accent3D();}

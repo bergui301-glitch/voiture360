@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private val handler = Handler(Looper.getMainLooper())
     private var lastTrack = ""
+    private lateinit var can: SyuCan
 
     // ---------- CAN : adb shell am broadcast -a com.passatcc.CAN --ez door_fl true --ei speed 87 ----------
     private val receiver = object : BroadcastReceiver() {
@@ -156,6 +157,21 @@ class MainActivity : Activity() {
         @JavascriptInterface fun settings() { start(Intent(Settings.ACTION_SETTINGS)) }
         @JavascriptInterface fun sound() { start(Intent(Settings.ACTION_SOUND_SETTINGS)) }
         @JavascriptInterface fun music() { start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)) }
+        @JavascriptInterface
+        fun canMap(json: String) {
+            try {
+                val o = JSONObject(json)
+                val m = HashMap<String, Triple<String, Double, Boolean>>()
+                for (key in o.keys()) {
+                    val e = o.getJSONObject(key)
+                    m[key] = Triple(e.getString("f"), e.optDouble("d", 1.0), e.optInt("inv", 0) == 1)
+                }
+                can.map = m
+            } catch (e: Exception) { }
+        }
+
+        @JavascriptInterface fun canSniff(on: Boolean) { can.sniffing = on }
+
         @JavascriptInterface fun mediaAccess() { start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
 
         @JavascriptInterface
@@ -232,6 +248,11 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        can = SyuCan(this,
+            { o -> web.post { web.evaluateJavascript("window.setState($o)", null) } },
+            { a -> web.post { web.evaluateJavascript("window.setCanFeed($a)", null) } },
+            { s -> web.post { web.evaluateJavascript("window.setCanStatus(${JSONObject.quote(s)})", null) } })
+        can.connect()
         val f = IntentFilter("com.passatcc.CAN")
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_EXPORTED)
         else registerReceiver(receiver, f)
@@ -252,6 +273,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         (getSystemService(Context.LOCATION_SERVICE) as LocationManager).removeUpdates(locListener)
+        can.close()
         unregisterReceiver(receiver)
         super.onDestroy()
     }
