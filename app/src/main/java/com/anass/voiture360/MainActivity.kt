@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.location.Location
@@ -30,6 +31,7 @@ import android.util.Base64
 import android.view.KeyEvent
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
 import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,6 +42,19 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastTrack = ""
     private lateinit var can: SyuCan
+
+    // ---------- Diagnostic : combien de fois l'appli a redémarré, et quels changements de config elle a absorbés ----------
+    private fun bump(key: String, info: String) {
+        val p = getSharedPreferences("diag", MODE_PRIVATE)
+        val t = java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.FRANCE).format(java.util.Date())
+        p.edit().putInt(key, p.getInt(key, 0) + 1).putString(key + "_t", "$t $info".trim()).apply()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val night = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        bump("conf", if (night) "(mode nuit)" else "(mode jour)")
+    }
 
     // ---------- CAN : adb shell am broadcast -a com.passatcc.CAN --ez door_fl true --ei speed 87 ----------
     private val receiver = object : BroadcastReceiver() {
@@ -172,6 +187,39 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun canSniff(on: Boolean) { can.sniffing = on }
 
+        // Ce launcher est-il celui qui répond au bouton Home ?
+        @JavascriptInterface
+        fun isHome(): Boolean {
+            val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val r = packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)
+            return r?.activityInfo?.packageName == packageName
+        }
+
+        // Ouvre le choix du launcher principal d'Android
+        @JavascriptInterface
+        fun chooseHome() {
+            runOnUiThread {
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        val rm = getSystemService(Context.ROLE_SERVICE) as android.app.role.RoleManager
+                        if (rm.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)) {
+                            startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME), 77)
+                            return@runOnUiThread
+                        }
+                    }
+                } catch (e: Exception) { }
+                try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e2: Exception) { } }
+            }
+        }
+
+        @JavascriptInterface
+        fun diag(): String {
+            val p = getSharedPreferences("diag", MODE_PRIVATE)
+            return "Démarrages : " + p.getInt("create", 0) + " (dernier " + p.getString("create_t", "-") + ")" +
+                " · Changements absorbés sans redémarrer : " + p.getInt("conf", 0) + " (dernier " + p.getString("conf_t", "-") + ")"
+        }
+
         @JavascriptInterface fun mediaAccess() { start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
 
         @JavascriptInterface
@@ -236,10 +284,13 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        bump("create", "")
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = true
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT >= 29) web.settings.forceDark = WebSettings.FORCE_DARK_OFF
         web.setBackgroundColor(0xFF0A0E2A.toInt())
         web.addJavascriptInterface(Bridge(), "Android")
         web.loadUrl("file:///android_asset/index.html")
