@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothProfile
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.location.Location
@@ -80,7 +82,8 @@ class MainActivity : Activity() {
     private val locListener = object : LocationListener {
         override fun onLocationChanged(l: Location) {
             val kmh = if (l.hasSpeed()) l.speed * 3.6 else -1.0
-            web.post { web.evaluateJavascript("window.setPos(${l.latitude},${l.longitude},$kmh)", null) }
+            val br = if (l.hasBearing()) l.bearing.toDouble() else -1.0
+            web.post { web.evaluateJavascript("window.setPos(${l.latitude},${l.longitude},$kmh,$br)", null) }
         }
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
@@ -194,6 +197,33 @@ class MainActivity : Activity() {
             val r = packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)
             return r?.activityInfo?.packageName == packageName
         }
+
+        // Volume : "courant/max"
+        @JavascriptInterface
+        fun volGet(): String {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            return am.getStreamVolume(AudioManager.STREAM_MUSIC).toString() + "/" + am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        }
+
+        @JavascriptInterface
+        fun volSet(v: Int) {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, v.coerceIn(0, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)), 0)
+        }
+
+        // Bluetooth : 0 = éteint, 1 = allumé, 2 = un appareil audio/téléphone est connecté
+        @JavascriptInterface
+        fun bt(): Int {
+            return try {
+                val a = BluetoothAdapter.getDefaultAdapter() ?: return 0
+                if (!a.isEnabled) return 0
+                val c = a.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED ||
+                    a.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
+                if (c) 2 else 1
+            } catch (e: Exception) { 0 }
+        }
+
+        @JavascriptInterface fun bluetooth() { start(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
 
         // Liste des launchers installés (pour remplacer ou retrouver celui d'origine)
         @JavascriptInterface
