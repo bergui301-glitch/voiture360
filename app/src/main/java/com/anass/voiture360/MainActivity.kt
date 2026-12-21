@@ -361,7 +361,8 @@ class MainActivity : Activity() {
         can = SyuCan(this,
             { o -> web.post { web.evaluateJavascript("window.setState($o)", null) } },
             { a -> web.post { web.evaluateJavascript("window.setCanFeed($a)", null) } },
-            { s -> web.post { web.evaluateJavascript("window.setCanStatus(${JSONObject.quote(s)})", null) } })
+            { s -> web.post { web.evaluateJavascript("window.setCanStatus(${JSONObject.quote(s)})", null) } },
+            { o -> web.post { web.evaluateJavascript("window.setCanSnap($o)", null) } })
         can.connect()
         val f = IntentFilter("com.passatcc.CAN")
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_EXPORTED)

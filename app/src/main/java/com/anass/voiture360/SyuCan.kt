@@ -22,7 +22,8 @@ class SyuCan(
     private val ctx: Context,
     private val onState: (JSONObject) -> Unit,
     private val onFeed: (JSONArray) -> Unit,
-    private val onStatus: (String) -> Unit
+    private val onStatus: (String) -> Unit,
+    private val onSnap: (JSONObject) -> Unit
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
@@ -32,6 +33,7 @@ class SyuCan(
     private val hist = HashMap<String, ArrayDeque<Long>>()
     private val feed = ArrayList<JSONObject>()
     private val pending = HashMap<String, Double>()
+    private val lastNum = HashMap<String, Double>()
     private var flushScheduled = false
     @Volatile var sniffing = false
     // "7:46" -> (fonction, diviseur, inversé)
@@ -61,10 +63,12 @@ class SyuCan(
         }
         if (!bound) onStatus("Pas d'autoradio FYT/SYU détecté (service com.syu.ms introuvable)")
         main.postDelayed(feedTick, 700)
+        main.postDelayed(snapTick, 1000)
     }
 
     fun close() {
         main.removeCallbacks(feedTick)
+        main.removeCallbacks(snapTick)
         try { if (bound) ctx.unbindService(conn) } catch (e: Exception) { }
         bound = false
     }
@@ -116,10 +120,11 @@ class SyuCan(
         Thread {
             var ok = 0
             try {
-                for ((mod, max) in listOf(0 to 199, 7 to 999)) {
+                for ((mod, max) in listOf(0 to 199, 7 to 1100)) {
                     val m = module(mod) ?: continue
                     val cb = Cb(mod)
                     for (c in 0..max) {
+                        if (mod == 7 && c == 1019) continue   // trames brutes : trop bavardes
                         try { register(m, cb, c); ok++ } catch (e: Exception) { }
                         if (c % 40 == 0) Thread.sleep(4)
                     }
@@ -143,6 +148,8 @@ class SyuCan(
             val prev = last[key]
             if (prev == repr) return
             last[key] = repr
+            val nv = i?.firstOrNull()?.toDouble() ?: f?.firstOrNull()?.toDouble()
+            if (nv != null && !nv.isNaN() && !nv.isInfinite()) lastNum[key] = nv
             val h = hist.getOrPut(key) { ArrayDeque() }
             h.addLast(now)
             while (h.isNotEmpty() && now - h.first > 10000) h.removeFirst()
@@ -169,6 +176,16 @@ class SyuCan(
         val o = JSONObject()
         synchronized(lock) { for ((k, v) in pending) o.put(k, v); pending.clear(); flushScheduled = false }
         if (o.length() > 0) onState(o)
+    }
+
+    // Photo des dernières valeurs numériques, une fois par seconde (pour la détection automatique côté page)
+    private val snapTick = object : Runnable {
+        override fun run() {
+            val o = JSONObject()
+            synchronized(lock) { for ((k, v) in lastNum) o.put(k, v) }
+            if (o.length() > 0) onSnap(o)
+            main.postDelayed(this, 1000)
+        }
     }
 
     private val feedTick = object : Runnable {
